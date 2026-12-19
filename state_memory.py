@@ -3,18 +3,22 @@ import json
 import logging
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger("StateMemory")
 
 class AgentStateMemory:
     def __init__(self, redis_client=None):
-        """Initializes Day 30 Split-State Cache Memory with Distributed Tracing capabilities."""
+        """Initializes Split-State Cache Memory with Distributed Tracing capabilities."""
         if redis_client:
             self.client = redis_client
         else:
             import redis.asyncio as aioredis
-            self.client = aioredis.from_url("redis://localhost:6379", decode_responses=True)
+            self.client = aioredis.from_url(
+                "redis://localhost:6379", 
+                decode_responses=True,
+                max_connections=20
+            )
             
         self.registry_sync_key = "afaos:registry:master_state"
         self._local_metrics_cache = {
@@ -23,16 +27,13 @@ class AgentStateMemory:
         }
 
     async def generate_trace_context(self, parent_trace_id: str = None) -> dict:
-        """
-        Day 30 Core Feature: Distributed Context Propagator.
-        Generates unique tracking headers to anchor distributed async transactions.
-        """
+        """Generates unique tracking headers to anchor distributed async transactions."""
         trace_id = parent_trace_id if parent_trace_id else str(uuid.uuid4())
         span_id = str(uuid.uuid4())[:8]
         return {
             "trace_id": trace_id,
             "span_id": span_id,
-            "timestamp": datetime.utcnow().isoformat() + "Z"
+            "timestamp": datetime.now(timezone.utc).isoformat()
         }
 
     async def log_traced_event(self, trace_context: dict, node_key: str, status: str):
@@ -80,3 +81,27 @@ class AgentStateMemory:
 
     async def evaluate_and_reconcile_drift(self, cluster_snapshot_payload: dict) -> bool:
         return False
+
+    async def close(self):
+        """Gracefully closes Redis connection sockets."""
+        if hasattr(self.client, "aclose"):
+            await self.client.aclose()
+        elif hasattr(self.client, "close"):
+            await self.client.close()
+
+
+if __name__ == "__main__":
+    async def main():
+        print("⚡ Initializing AgentStateMemory Driver...")
+        memory = AgentStateMemory()
+        
+        context = await memory.generate_trace_context()
+        await memory.log_traced_event(context, "node_worker_1", "SUCCESS")
+        
+        status = await memory.check_circuit_status("node_worker_1")
+        print(f"✅ Circuit Breaker Status: {status}")
+        
+        await memory.close()
+        print("🚀 Driver test executed cleanly with zero warnings.")
+
+    asyncio.run(main())

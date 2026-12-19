@@ -1,14 +1,38 @@
-# AFAOS: Autonomous Federated Asynchronous Orchestration System
+# AFAOS: Fault-tolerant event processing pipeline
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![AsyncIO](https://img.shields.io/badge/Architecture-Asynchronous_I%2FO-green.svg)](https://docs.python.org/3/library/asyncio.html)
-[![Redis](https://img.shields.io/badge/Event_Broker-Redis_Streams_%26_PubSub-red.svg)](https://redis.io/)
-[![Storage](https://img.shields.io/badge/Persistence-SQLite_%26_Redis_Cache-sqlite.svg)](https://sqlite.org/)
+A small Python backend that takes transaction events from a queue and records them in an audit database, without losing events when something fails. Built with help from an AI assistant.
 
-AFAOS is a highly resilient, event-driven distributed orchestration platform designed to run asynchronous Directed Acyclic Graph (DAG) agentic workflows at scale. Engineered to handle high-concurrency microservice calls, rate-limited upstream APIs, and background worker failures, AFAOS provides self-healing state recovery, dead-letter queuing, and point-of-interruption pipeline resumption.
+## How an event flows
 
----
+1. The event is added to a **Redis Stream** (the queue).
+2. The **orchestrator** reads it through a consumer group.
+3. A **sliding-window rate limiter** allows 3 events per 10 seconds. Extra events wait.
+4. The event is saved to **SQLite**.
+5. Only after saving, the event is **acknowledged** (`XACK`).
+6. If it was not acknowledged for 30 seconds, **fault_recovery** takes it over (`XCLAIM`) and saves it.
+7. An event that keeps failing goes to a **dead-letter queue**.
 
-## 🏗️ System Architecture & DAG Flow
+## Design points
 
-The platform separates multi-tenant state orchestration from transactional persistence, using **Python `asyncio`** for non-blocking I/O execution, **Redis** for volatile checkpoint caching and streaming event queues, and **SQLite** for relational audit logs.
+| Point | How |
+|---|---|
+| No lost events | Acknowledge only after the database commit |
+| No duplicate rows | Stream message ID is the primary key |
+| One active worker | Redis lock with expiry, renewed by a heartbeat, released only by its owner |
+| Two services writing | SQLite WAL mode and a write timeout |
+
+## Run
+
+```bash
+docker compose up -d --build
+docker exec afaos_orchestrator python3 trigger.py      # send a test payment
+curl http://localhost:8000/metrics                     # health and counts
+docker exec afaos_orchestrator python3 test_orchestrator.py
+```
+
+## Limits
+
+- Single worker and a single SQLite file: not built for high volume.
+- The rate limiter allows requests if it cannot reach Redis.
+- `circuit_breaker.py` and the other utility scripts are standalone; the worker does not use them.
+- No authentication on Redis or the API: for local use only.

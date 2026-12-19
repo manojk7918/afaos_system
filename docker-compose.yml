@@ -17,7 +17,8 @@ services:
     container_name: afaos_orchestrator
     ports:
       - "8000:8000"
-    command: sh -c "uvicorn metrics:app --host 0.0.0.0 --port 8000 & python3 orchestrator.py"
+    command: sh -c "uvicorn metrics:app --host 0.0.0.0 --port 8000 & exec python3 orchestrator.py"
+    restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
@@ -33,13 +34,17 @@ services:
     build: .
     container_name: afaos_fault_recovery
     command: python3 fault_recovery.py
+    restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - DB_PATH=/app/data/afaos_audit.db
       - TZ=Asia/Kolkata
+    volumes:
+      - sqlite_data:/app/data
 
 volumes:
   redis_data:

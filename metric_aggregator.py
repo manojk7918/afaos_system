@@ -9,7 +9,7 @@ def calculate_fleet_metrics():
     SELECT 
         workflow_id,
         COUNT(id) as total_nodes,
-        SUM(CASE WHEN completion_status = 'SUCCESS' THEN 1 ELSE 0 END) as direct_successes,
+        SUM(CASE WHEN completion_status IN ('SUCCESS', 'COMMITTED') THEN 1 ELSE 0 END) as direct_successes,
         SUM(CASE WHEN completion_status LIKE '%FALLBACK%' THEN 1 ELSE 0 END) as fallback_successes,
         SUM(CASE WHEN completion_status = 'FAILED' THEN 1 ELSE 0 END) as failures
     FROM execution_audit_logs
