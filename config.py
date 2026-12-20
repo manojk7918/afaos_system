@@ -33,4 +33,3 @@ if __name__ == "__main__":
     print("\n🚀 [AFAOS CONFIG] Initializing database validation checks...")
     print(f"🔗 Target Async Postgres DB Link: {settings.DATABASE_URL}")
     print(f"🎯 Target Qdrant Vector Engine   : {settings.QDRANT_HOST}:{settings.QDRANT_PORT}\n")
-
